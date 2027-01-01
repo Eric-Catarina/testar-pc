@@ -455,7 +455,7 @@ function Test-Velocidade {
         if ($teto -and $v[0] -lt $teto * 0.5) { Add-Resultado 'ATENCAO' 'Velocidade da RAM' "$txt; menos da metade do teto de $([math]::Round($teto)) GB/s (pentes no encaixe errado ou programa aberto pesando)" }
         else { Add-Resultado 'OK' 'Velocidade da RAM' $txt }
     } catch { Add-Resultado 'NAO TESTADO' 'Velocidade da RAM' "$($_.Exception.Message)" }
-    if ($mt -and $vend -gt $mt) { Add-Resultado 'ATENCAO' 'Ajuste da RAM' "pente de $vend MT/s rodando a $mt (XMP/EXPO desligado, ou limite do processador ou da placa-mae)" }
+    if ($mt -and $vend -gt $mt) { Add-Resultado 'ATENCAO' 'Ajuste da RAM' "pente de $vend MT/s rodando a $mt (desktop: ligue o XMP/EXPO na BIOS; notebook: limite da BIOS ou pentes misturados)" }
     $y = Find-Exe 'y-cruncher.exe'; if (-not $y) { Add-Resultado 'NAO TESTADO' 'Velocidade do processador' 'ferramenta indisponivel'; return }
     $n = @{}
     foreach ($k in @(@('todos', 'bench 250m -od:0'), @('um', 'bench 50m -TD:1 -PF:none -od:0'))) {

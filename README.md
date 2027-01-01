@@ -12,6 +12,20 @@ irm https://raw.githubusercontent.com/Eric-Catarina/testar-pc/main/web.ps1 | iex
 
 Leva uns 30 minutos (ou 15 no modo rápido) e baixa cerca de 100 MB. Reinicie o PC e não abra nada antes, para sobrar mais RAM para o teste: o PC vai esquentar, fazer barulho e, se a fonte for ruim, pode desligar.
 
+## PC que está longe
+
+**Com alguém na frente do PC (melhor):** mande a linha acima para a pessoa. Ela cola, aceita o pedido de administrador, responde às perguntas e devolve o arquivo `relatorio-pc-....txt` da Área de Trabalho.
+
+**Por AnyDesk, RustDesk ou Assistência Rápida:** abra o PowerShell **como administrador** e cole a linha abaixo. Ela não faz perguntas, então portas, som, microfone e tela ficam como "não testado". Alguém precisa aceitar o pedido de administrador no próprio PC, porque essa tela costuma não aparecer para quem está longe.
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Eric-Catarina/testar-pc/main/web.ps1))) -Completo -SemPerguntas
+```
+
+Troque `-Completo` por `-Rapido` para levar uns 15 minutos. A imagem remota trava durante o teste da placa de vídeo; é normal.
+
+O relatório mostra o nome e as peças do PC. Faça o teste numa chamada de vídeo ou ao vivo antes de pagar: um arquivo de texto pode ser editado, ou ser de outro PC.
+
 ## O que testa
 
 | Peça | Como |
