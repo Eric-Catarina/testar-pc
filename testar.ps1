@@ -30,6 +30,43 @@ public static class Nativo {
     // Sem isto, um clique na janela preta congela o teste.
     public static void SemQuickEdit() { var h = GetStdHandle(-10); uint m; if (GetConsoleMode(h, out m)) SetConsoleMode(h, (m & ~0x40u) | 0x80u); }
 }
+public static class Memoria {
+    // Um acesso por linha de cache (64 bytes): mede a RAM, nao a conta do processador. Cada thread tem blocos proprios.
+    static long lixo;
+    public static double[] Velocidade(int threads, double segundos) {   // GB/s: leitura, copia (so os bytes copiados)
+        const int n = 8 * 1024 * 1024;   // 64 MB por bloco, maior que o cache
+        var a = new long[threads][]; var b = new long[threads][]; var r = new double[2];
+        Rodar(threads, i => { a[i] = new long[n]; b[i] = new long[n]; for (int k = 0; k < n; k += 64) { a[i][k] = k; b[i][k] = k; } });
+        for (int modo = 0; modo < 2; modo++) {
+            long total = 0; var sw = System.Diagnostics.Stopwatch.StartNew(); int m = modo;
+            Rodar(threads, i => {
+                long feito = 0, soma = 0; var x = a[i]; var y = b[i];
+                while (sw.Elapsed.TotalSeconds < segundos) {
+                    if (m == 0) for (int k = 0; k + 31 < x.Length; k += 32) soma += x[k] + x[k + 8] + x[k + 16] + x[k + 24];
+                    else Buffer.BlockCopy(x, 0, y, 0, n * 8);
+                    feito += n * 8L;
+                }
+                System.Threading.Interlocked.Add(ref lixo, soma); System.Threading.Interlocked.Add(ref total, feito);
+            });
+            r[modo] = total / sw.Elapsed.TotalSeconds / 1e9;
+        }
+        return r;
+    }
+    static void Rodar(int n, Action<int> f) {
+        var t = new System.Threading.Thread[n];
+        for (int i = 0; i < n; i++) { int j = i; t[i] = new System.Threading.Thread(() => f(j)); t[i].Start(); }
+        foreach (var x in t) x.Join();
+    }
+    public static double Latencia() {   // ns por acesso, pulando em ordem sorteada por 256 MB
+        const int linhas = 4 * 1024 * 1024; var v = new int[linhas * 16]; var o = new int[linhas]; var rnd = new Random(7);
+        for (int i = 0; i < linhas; i++) o[i] = i;
+        for (int i = linhas - 1; i > 0; i--) { int j = rnd.Next(i); int x = o[i]; o[i] = o[j]; o[j] = x; }
+        for (int i = 0; i < linhas; i++) v[o[i] * 16] = o[(i + 1) % linhas] * 16;
+        int p = 0; const int passos = 10000000; var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < passos; i++) p = v[p];
+        double ns = sw.Elapsed.TotalMilliseconds * 1e6 / passos; lixo += p; return ns;
+    }
+}
 '@
 [Nativo]::SemQuickEdit()
 [void][Nativo]::SetThreadExecutionState([uint32]2147483651)   # nao dormir nem apagar a tela
@@ -120,7 +157,8 @@ function Start-Sensores {
 function Get-Max($v) { ($v | Measure-Object -Maximum).Maximum }
 function Get-Media($v) { $m = ($v | Measure-Object -Average).Average; if ($null -ne $m) { [math]::Round($m, 1) } }
 function Read-Sensores {
-    $o = [ordered]@{cpuT = $null; cpuW = $null; cpuMHz = $null; cpuUso = $null; gpuT = $null; gpuHot = $null; gpuW = $null; gpuMHz = $null; gpuUso = $null; fan = $null; volts = @{} }
+    $o = [ordered]@{cpuT = $null; cpuW = $null; cpuMHz = $null; cpuUso = $null; gpuT = $null; gpuHot = $null; gpuW = $null; gpuMHz = $null; gpuUso = $null; fan = $null; ramUso = $null; volts = @{} }
+    $w = Get-CimInstance Win32_OperatingSystem; $o.ramUso = 100 * (1 - $w.FreePhysicalMemory / $w.TotalVisibleMemorySize)
     if (-not $script:pc) { return [pscustomobject]$o }
     $gpus = @()
     foreach ($h in $script:pc.Hardware) {
@@ -173,13 +211,13 @@ function Measure-Carga($segundos, $rotulo) {
     Write-Host ''
     $n = $a.Count; $c = [math]::Max(1, [int]($n / 5)); $ini = $a | Select-Object -First $c; $ult = $a | Select-Object -Last $c
     Add-Linha ("Duracao medida: {0} leituras. Motivo do fim: {1}" -f $n, $motivo)
-    foreach ($k in @(@('cpuT', 'CPU temperatura (C)'), @('cpuW', 'CPU consumo (W)'), @('cpuMHz', 'CPU clock medio (MHz)'), @('cpuUso', 'CPU uso (%)'), @('gpuT', 'Placa temperatura (C)'), @('gpuHot', 'Placa ponto quente (C)'), @('gpuW', 'Placa consumo (W)'), @('gpuMHz', 'Placa clock (MHz)'), @('gpuUso', 'Placa uso (%)'), @('fan', 'Ventoinha mais rapida (RPM)'))) {
+    foreach ($k in @(@('cpuT', 'CPU temperatura (C)'), @('cpuW', 'CPU consumo (W)'), @('cpuMHz', 'CPU clock medio (MHz)'), @('cpuUso', 'CPU uso (%)'), @('gpuT', 'Placa temperatura (C)'), @('gpuHot', 'Placa ponto quente (C)'), @('gpuW', 'Placa consumo (W)'), @('gpuMHz', 'Placa clock (MHz)'), @('gpuUso', 'Placa uso (%)'), @('fan', 'Ventoinha mais rapida (RPM)'), @('ramUso', 'RAM ocupada no PC todo (%)'))) {
         $v = @($a.($k[0]) | Where-Object { $null -ne $_ })
         if ($v.Count) { Add-Linha ('{0,-28} media {1,7} | maximo {2,7:0.#} | comeco {3,7} | fim {4,7}' -f $k[1], (Get-Media $v), (Get-Max $v), (Get-Media $ini.($k[0])), (Get-Media $ult.($k[0]))) }
     }
     foreach ($k in ($a | ForEach-Object { $_.volts.Keys } | Sort-Object -Unique)) { $v = $a | ForEach-Object { $_.volts[$k] } | Measure-Object -Minimum -Maximum; Add-Linha "Tensao $k : minimo $($v.Minimum) V | maximo $($v.Maximum) V" }
     Save-Relatorio
-    [pscustomobject]@{Motivo = $motivo; CpuT = Get-Max $a.cpuT; CpuW = Get-Max $a.cpuW; MHzIni = Get-Media $ini.cpuMHz; MHzFim = Get-Media $ult.cpuMHz; GpuT = Get-Max $a.gpuT; GpuHot = Get-Max $a.gpuHot; GpuW = Get-Max $a.gpuW; GpuUso = Get-Media $a.gpuUso }
+    [pscustomobject]@{Motivo = $motivo; CpuT = Get-Max $a.cpuT; CpuW = Get-Max $a.cpuW; MHzIni = Get-Media $ini.cpuMHz; MHzFim = Get-Media $ult.cpuMHz; GpuT = Get-Max $a.gpuT; GpuHot = Get-Max $a.gpuHot; GpuW = Get-Max $a.gpuW; GpuUso = Get-Media $a.gpuUso; RamUso = Get-Max $a.ramUso }
 }
 function Read-Saida($f) {   # leitura compartilhada: o programa pode ainda estar soltando o arquivo
     if (-not (Test-Path $f)) { return '' }
@@ -299,15 +337,20 @@ function Test-Discos {
     if (-not $vistos) { Add-Resultado 'NAO TESTADO' 'Saude dos discos' 'nenhum disco respondeu'; Add-Linha (Get-PhysicalDisk | Format-Table FriendlyName, MediaType, HealthStatus -AutoSize) }
     if (-not $ds) { return }
     foreach ($v in (Get-Volume | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -and $_.SizeRemaining -gt 5GB })) {
-        $arq = "$($v.DriveLetter):\testar-pc.tmp"; $r = @{}
+        $arq = "$($v.DriveLetter):\testar-pc.tmp"; $r = @{}; $tam = if ($tDisco -ge 20 -and $v.SizeRemaining -gt 40GB) { '8G' } else { '1G' }   # 8 GB por 20 s: mostra o SSD que so e rapido no comeco
         try {
+            $area = "-c$tam"
             foreach ($m in @(@('gravacao', 100), @('leitura', 0))) {
                 if ($m[1] -eq 0) { Start-Sleep 6 }   # deixa o disco terminar de gravar
-                $o = [xml](& $ds -c1G -b1M -o8 -t1 -W1 "-d$tDisco" -Sh -Zr "-w$($m[1])" -Rxml $arq | Out-String)
+                $o = [xml](& $ds $area -b1M -o8 -t1 -W1 "-d$tDisco" -Sh -Zr "-w$($m[1])" -Rxml $arq | Out-String)
                 if (-not $o.Results.TimeSpan.TestTimeSeconds) { throw 'sem permissao ou sem resposta' }
                 $b = ($o.Results.TimeSpan.Thread.Target | Measure-Object BytesCount -Sum).Sum; $r[$m[0]] = [math]::Round($b / 1MB / [double]$o.Results.TimeSpan.TestTimeSeconds)
+                if ($m[1]) { $area = "-f$([math]::Max(64, [math]::Min([int]$tam.TrimEnd('G') * 1024, [math]::Floor($b / 1MB))))M" }   # ler so o que foi gravado: area vazia de SSD responde rapido demais
             }
-            Add-Linha "Velocidade de $($v.DriveLetter): leitura $($r.leitura) MB/s, gravacao $($r.gravacao) MB/s (SSD SATA: cerca de 500; NVMe: 1500 ou mais; HD: 100 a 200)"
+            $o = [xml](& $ds $area -b4K -o32 -t4 -r -W1 -d5 -Sh -w0 -Rxml $arq | Out-String)
+            $r.pequenos = [math]::Round(($o.Results.TimeSpan.Thread.Target | Measure-Object IOCount -Sum).Sum / [double]$o.Results.TimeSpan.TestTimeSeconds)
+            Add-Linha "Velocidade de $($v.DriveLetter): leitura $($r.leitura) MB/s, gravacao $($r.gravacao) MB/s, arquivos pequenos $($r.pequenos) IOPS (SSD SATA: cerca de 500; NVMe: 1500 ou mais; HD: 100 a 200)"
+            if ($r.gravacao -lt 80) { Add-Resultado 'ATENCAO' "Gravacao em $($v.DriveLetter):" "so $($r.gravacao) MB/s em gravacao continua: disco fraco, cheio, cansado ou em uso por outro programa" }
         } catch { Add-Linha "Velocidade de $($v.DriveLetter): nao medida ($($_.Exception.Message))" } finally { Remove-Item $arq -Force -ErrorAction Ignore }
     }
 }
@@ -388,13 +431,39 @@ function Test-Cpu {
     $t = "maximo {0:0} C, clock {1:0} MHz no comeco e {2:0} no fim" -f $m.CpuT, $m.MHzIni, $m.MHzFim
     Add-Resultado $(if ($m.Motivo -eq 'calor') { 'FALHOU' } elseif ($m.CpuT -ge 95 -or $perda -ge 15) { 'ATENCAO' } else { 'OK' }) 'Refrigeracao da CPU' $t
 }
+$reservaRam = 1.25   # GB que ficam para o Windows; com menos ele passa a usar o disco e o teste deixa de ser da RAM
 function Test-Ram {
     Set-Etapa 'Memoria RAM'
     $y = Find-Exe 'y-cruncher.exe'; if (-not $y) { Add-Resultado 'NAO TESTADO' 'RAM' 'ferramenta indisponivel'; return }
-    $livre = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB; $usar = [math]::Max(1, [math]::Floor($livre * 0.85 - 1))
-    Add-Linha "Testando $usar GB dos $([math]::Round($livre, 1)) GB livres"
-    $s = "$tmp\ram.txt"; [void](Start-Programa $y "colors:0 pause:-2 stress -M:${usar}G -D:$passo -TL:$tRam FFTv4 N63 VT3" $s)
-    $m = Measure-Carga ($tRam + 60) 'RAM'; Stop-Programas; Test-Ycruncher $s "RAM ($usar GB)" $m
+    $os = Get-CimInstance Win32_OperatingSystem; $total = $os.TotalVisibleMemorySize / 1MB
+    $livre = [math]::Min($os.FreePhysicalMemory, $os.FreeVirtualMemory) / 1MB; $usar = [math]::Round([math]::Max(0.5, $livre - $reservaRam), 1)
+    $pct = [math]::Round(100 * $usar / $total)
+    Add-Linha ("Gravando e conferindo {0} GB dos {1:0.0} GB do PC ({2}%); o resto esta em uso pelo Windows e programas abertos" -f $usar, $total, $pct)
+    $s = "$tmp\ram.txt"; [void](Start-Programa $y "colors:0 pause:-2 stress -M:$($usar.ToString([Globalization.CultureInfo]::InvariantCulture))G -D:$passo -TL:$tRam FFTv4 N63 VT3" $s)
+    $m = Measure-Carga ($tRam + 60) 'RAM'; Stop-Programas
+    Test-Ycruncher $s ("RAM ({0} GB testados, {1}% do total; pico de {2:0}% ocupada)" -f $usar, $pct, $m.RamUso) $m
+    if ($pct -lt 70) { Add-Resultado 'ATENCAO' 'Cobertura da RAM' "so $pct% foi testada: feche tudo, reinicie o PC e rode de novo" }
+}
+function Test-Velocidade {
+    Set-Etapa 'Velocidade do processador e da RAM'
+    $ram = @(Get-CimInstance Win32_PhysicalMemory); $mt = ($ram.ConfiguredClockSpeed | Measure-Object -Minimum).Minimum; $vend = ($ram.Speed | Measure-Object -Minimum).Minimum
+    try {
+        $v = [Memoria]::Velocidade([math]::Min(8, [Environment]::ProcessorCount), 4); [GC]::Collect(); $ns = [Memoria]::Latencia(); [GC]::Collect()
+        $txt = 'leitura {0:0.0} GB/s, copia {1:0.0} GB/s, latencia {2:0} ns' -f $v[0], $v[1], $ns
+        $teto = $mt * 8 * [math]::Min(2, $ram.Count) / 1000
+        if ($teto) { Add-Linha ("RAM a {0} MT/s: o teto teorico com {1} pente(s) e {2:0.0} GB/s" -f $mt, $ram.Count, $teto) }
+        if ($teto -and $v[0] -lt $teto * 0.5) { Add-Resultado 'ATENCAO' 'Velocidade da RAM' "$txt; menos da metade do teto de $([math]::Round($teto)) GB/s (pentes no encaixe errado ou programa aberto pesando)" }
+        else { Add-Resultado 'OK' 'Velocidade da RAM' $txt }
+    } catch { Add-Resultado 'NAO TESTADO' 'Velocidade da RAM' "$($_.Exception.Message)" }
+    if ($mt -and $vend -gt $mt) { Add-Resultado 'ATENCAO' 'Ajuste da RAM' "pente de $vend MT/s rodando a $mt (XMP/EXPO desligado, ou limite do processador ou da placa-mae)" }
+    $y = Find-Exe 'y-cruncher.exe'; if (-not $y) { Add-Resultado 'NAO TESTADO' 'Velocidade do processador' 'ferramenta indisponivel'; return }
+    $n = @{}
+    foreach ($k in @(@('todos', 'bench 250m -od:0'), @('um', 'bench 50m -TD:1 -PF:none -od:0'))) {
+        $s = "$tmp\vel-$($k[0]).txt"; $p = Start-Programa $y "colors:0 pause:-2 $($k[1])" $s; [void]$p.WaitForExit(120000); Stop-Programas
+        $t = Read-Saida $s; if ($t -match 'Total Computation Time:\s+([\d.]+) seconds' -and $t -match 'Spot Check: Good') { $n[$k[0]] = [double]::Parse(([regex]::Match($t, 'Total Computation Time:\s+([\d.]+)').Groups[1].Value), [Globalization.CultureInfo]::InvariantCulture) }
+    }
+    if ($n.todos -and $n.um) { Add-Resultado 'OK' 'Velocidade do processador' ("Pi com 250 milhoes de digitos em {0:0.0} s (todos os nucleos); 50 milhoes em {1:0.0} s (um nucleo); menor = melhor, compare com o mesmo modelo" -f $n.todos, $n.um) }
+    else { Add-Resultado 'NAO TESTADO' 'Velocidade do processador' 'o teste nao terminou ou deu conta errada' }
 }
 function Test-Gpu {
     Set-Etapa 'Placa de video'
@@ -441,13 +510,13 @@ Write-Host "Salve e feche tudo antes. Notebook: deixe na tomada. O PC vai esquen
 if (-not ($Rapido -or $Completo -or $Demo)) { $Rapido = (Read-Host 'ENTER = completo (uns 30 min)   |   R = rápido (uns 15 min)').Trim() -eq 'R' }
 if ($Demo) { $tParado = 6; $tCpu = 20; $tRam = 20; $tGpu = 20; $tVram = 15; $tFonte = 20; $passo = 5; $tDisco = 3 }
 elseif ($Rapido) { $tParado = 20; $tCpu = 150; $tRam = 120; $tGpu = 120; $tVram = 90; $tFonte = 120; $passo = 15; $tDisco = 5 }
-else { $tParado = 30; $tCpu = 360; $tRam = 360; $tGpu = 300; $tVram = 310; $tFonte = 300; $passo = 30; $tDisco = 8 }
+else { $tParado = 30; $tCpu = 360; $tRam = 360; $tGpu = 300; $tVram = 310; $tFonte = 300; $passo = 30; $tDisco = 20 }
 
 try {
     Set-Etapa 'Preparando as ferramentas'
     Get-Ferramentas; Install-VCRuntime; Start-Sensores; Start-Discos
     # Uma etapa que quebra nao derruba as outras.
-    foreach ($e in 'Ficha', 'Windows', 'Historico', 'Portas', 'Rede', 'Parado', 'Cpu', 'Ram', 'Gpu', 'Vram', 'Fonte', 'Discos', 'ErrosNovos') {
+    foreach ($e in 'Ficha', 'Windows', 'Historico', 'Portas', 'Rede', 'Parado', 'Velocidade', 'Cpu', 'Ram', 'Gpu', 'Vram', 'Fonte', 'Discos', 'ErrosNovos') {
         try { & "Test-$e" } catch { Stop-Programas; Add-Linha "Erro no script: $_ $($_.InvocationInfo.PositionMessage)"; Add-Resultado 'NAO TESTADO' $e 'o script tropecou nesta etapa' }
     }
     if (-not $SemPerguntas) { [Console]::Beep(900, 600); Add-Resposta 'Imagem durante o teste' (Read-SN 'A imagem ficou limpa no teste da placa, sem riscos nem quadrados coloridos?') 'sem defeito visivel' 'riscos ou quadrados vistos' }

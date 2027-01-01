@@ -10,17 +10,17 @@ Abra o **PowerShell** (menu Iniciar, digite `powershell`), cole a linha abaixo, 
 irm https://raw.githubusercontent.com/Eric-Catarina/testar-pc/main/web.ps1 | iex
 ```
 
-Leva uns 30 minutos (ou 15 no modo rápido) e baixa cerca de 100 MB. Salve e feche tudo antes: o PC vai esquentar, fazer barulho e, se a fonte for ruim, pode desligar.
+Leva uns 30 minutos (ou 15 no modo rápido) e baixa cerca de 100 MB. Reinicie o PC e não abra nada antes, para sobrar mais RAM para o teste: o PC vai esquentar, fazer barulho e, se a fonte for ruim, pode desligar.
 
 ## O que testa
 
 | Peça | Como |
 |---|---|
-| Processador e refrigeração | cálculo pesado com conferência de erro, temperatura e queda de clock |
-| RAM | grava e confere 85% da memória livre |
+| Processador e refrigeração | cálculo pesado com conferência de erro, temperatura, queda de clock e tempo de cálculo para comparar com o mesmo modelo |
+| RAM | grava e confere quase toda a memória livre (sobra cerca de 1,25 GB para o Windows); velocidade, latência e se roda na velocidade vendida |
 | Placa de vídeo | carga máxima, temperatura, consumo; erros na memória da placa |
 | Fonte | processador e placa no máximo ao mesmo tempo |
-| Discos | saúde, horas de uso, desgaste, autoteste e velocidade |
+| Discos | saúde, horas de uso, desgaste, autoteste e velocidade em gravação contínua (até 8 GB por disco no modo completo), leitura e arquivos pequenos |
 | Portas, som, microfone e tela | com ajuda de quem está na frente do PC |
 | Windows | ativação, sinais de ativador pirata, antivírus, vínculo com empresa |
 | Histórico | desligamentos, telas azuis e erros de hardware dos últimos 90 dias |
