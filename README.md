@@ -1,0 +1,38 @@
+# Testar PC
+
+Testa um PC com Windows 10 ou 11 inteiro, antes de comprar, e salva um relatório em texto na Área de Trabalho.
+
+## Usar
+
+Abra o **PowerShell** (menu Iniciar, digite `powershell`), cole a linha abaixo, aperte ENTER e aceite o pedido de administrador:
+
+```powershell
+irm https://raw.githubusercontent.com/Eric-Catarina/testar-pc/main/web.ps1 | iex
+```
+
+Leva uns 30 minutos (ou 15 no modo rápido) e baixa cerca de 100 MB. Salve e feche tudo antes: o PC vai esquentar, fazer barulho e, se a fonte for ruim, pode desligar.
+
+## O que testa
+
+| Peça | Como |
+|---|---|
+| Processador e refrigeração | cálculo pesado com conferência de erro, temperatura e queda de clock |
+| RAM | grava e confere 85% da memória livre |
+| Placa de vídeo | carga máxima, temperatura, consumo; erros na memória da placa |
+| Fonte | processador e placa no máximo ao mesmo tempo |
+| Discos | saúde, horas de uso, desgaste, autoteste e velocidade |
+| Portas, som, microfone e tela | com ajuda de quem está na frente do PC |
+| Windows | ativação, sinais de ativador pirata, antivírus, vínculo com empresa |
+| Histórico | desligamentos, telas azuis e erros de hardware dos últimos 90 dias |
+
+## O que fica no PC
+
+Nada é enviado para a internet. Os programas são baixados dos sites oficiais, conferidos por SHA-256 e apagados no final. O driver de sensores (PawnIO) é instalado se faltar e removido no fim. Fica só o relatório. Se o PC desligar no meio, o relatório mostra em qual etapa.
+
+## Limites
+
+O teste de RAM não alcança a parte usada pelo Windows; para certeza total, use o MemTest86 pelo pendrive. A fonte é testada na prática, mas a qualidade dela por dentro só se vê pela marca e pelo modelo na etiqueta.
+
+## Programas usados
+
+[y-cruncher](https://github.com/Mysticial/y-cruncher), [FurMark 2](https://geeks3d.com/furmark/), [memtest_vulkan](https://github.com/GpuZelenograd/memtest_vulkan), [smartmontools](https://github.com/smartmontools/smartmontools), [DiskSpd](https://github.com/microsoft/diskspd), [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) e [PawnIO](https://github.com/namazso/PawnIO.Setup). Cada um tem a sua própria licença; nenhum é redistribuído aqui.
