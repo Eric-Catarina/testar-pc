@@ -89,6 +89,17 @@ function Get-Ferramentas {
         } catch { Remove-Item $alvo -Force -ErrorAction Ignore; Add-Linha "Ferramenta $k indisponivel: $($_.Exception.Message)" }
     }
 }
+function Get-Eventos($filtro) { try { Get-WinEvent -FilterHashtable $filtro -ErrorAction Stop } catch {} }   # sem evento ou sem o driver (ex.: NVIDIA num PC com AMD) = vazio
+function Install-VCRuntime {   # o y-cruncher precisa dela, e um Windows recem-formatado nao tem
+    if (Test-Path "$env:windir\System32\msvcp140.dll") { return }
+    $v = "$tmp\vcredist.exe"; $local = if ($Origem) { Join-Path $Origem 'ferramentas\vcredist.exe' }
+    try {
+        if ($local -and (Test-Path -LiteralPath $local)) { Copy-Item -LiteralPath $local $v -Force } else { Invoke-WebRequest https://aka.ms/vs/17/release/vc_redist.x64.exe -OutFile $v -UseBasicParsing -ErrorAction Stop }
+        $a = Get-AuthenticodeSignature $v
+        if ($a.Status -ne 'Valid' -or $a.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'assinatura da Microsoft nao confere' }
+        Start-Process $v '/install', '/quiet', '/norestart' -Wait; Add-Linha 'Instalado: Visual C++ da Microsoft (fica no PC; jogos tambem usam).'
+    } catch { Add-Linha "Visual C++ nao instalado: $($_.Exception.Message)" }
+}
 function Find-Exe($n) { Get-ChildItem $tmp -Recurse -Filter $n -ErrorAction Ignore | Select-Object -First 1 -ExpandProperty FullName }
 
 # ---------- sensores ----------
@@ -222,7 +233,7 @@ function Test-Historico {
             @('Driver de video travou', 'Display', @(4101)),
             @('Erro da placa NVIDIA', 'nvlddmkm', $null))) {
         $q = @{LogName = 'System'; ProviderName = $f[1]; StartTime = $desde; Level = 1, 2, 3 }; if ($f[2]) { $q.Id = $f[2] }
-        $e = @(Get-WinEvent -FilterHashtable $q -ErrorAction Ignore); $total += $e.Count
+        $e = @(Get-Eventos $q); $total += $e.Count
         Add-Linha ("{0}: {1}{2}" -f $f[0], $e.Count, $(if ($e) { " (ultimo em $($e[0].TimeCreated.ToString('dd/MM/yyyy HH:mm')))" }))
     }
     $velho = Get-WinEvent -LogName System -Oldest -MaxEvents 1 -ErrorAction Ignore
@@ -418,7 +429,7 @@ function Test-Fonte {
 }
 function Test-ErrosNovos {
     Set-Etapa 'Erros de hardware durante o teste'
-    $n = @(foreach ($p in 'Microsoft-Windows-WHEA-Logger', 'nvlddmkm', 'Display', 'disk') { Get-WinEvent -FilterHashtable @{LogName = 'System'; ProviderName = $p; StartTime = $inicio; Level = 1, 2, 3 } -ErrorAction Ignore })
+    $n = @(foreach ($p in 'Microsoft-Windows-WHEA-Logger', 'nvlddmkm', 'Display', 'disk') { Get-Eventos @{LogName = 'System'; ProviderName = $p; StartTime = $inicio; Level = 1, 2, 3 } })
     if ($n) { Add-Linha ($n | Select-Object -First 10 | ForEach-Object { "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName) $($_.Id): $(("$($_.Message)" -split "`n")[0])" }); Add-Resultado 'FALHOU' 'Erros escondidos' "$($n.Count) erro(s) de hardware registrado(s) enquanto testava" }
     else { Add-Resultado 'OK' 'Erros escondidos' 'o Windows nao registrou erro de hardware durante o teste' }
 }
@@ -434,7 +445,7 @@ else { $tParado = 30; $tCpu = 360; $tRam = 360; $tGpu = 300; $tVram = 310; $tFon
 
 try {
     Set-Etapa 'Preparando as ferramentas'
-    Get-Ferramentas; Start-Sensores; Start-Discos
+    Get-Ferramentas; Install-VCRuntime; Start-Sensores; Start-Discos
     # Uma etapa que quebra nao derruba as outras.
     foreach ($e in 'Ficha', 'Windows', 'Historico', 'Portas', 'Rede', 'Parado', 'Cpu', 'Ram', 'Gpu', 'Vram', 'Fonte', 'Discos', 'ErrosNovos') {
         try { & "Test-$e" } catch { Stop-Programas; Add-Linha "Erro no script: $_ $($_.InvocationInfo.PositionMessage)"; Add-Resultado 'NAO TESTADO' $e 'o script tropecou nesta etapa' }

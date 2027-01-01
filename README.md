@@ -27,7 +27,7 @@ Leva uns 30 minutos (ou 15 no modo rápido) e baixa cerca de 100 MB. Salve e fec
 
 ## O que fica no PC
 
-Nada é enviado para a internet. Os programas são baixados dos sites oficiais, conferidos por SHA-256 e apagados no final. O driver de sensores (PawnIO) é instalado se faltar e removido no fim. Fica só o relatório. Se o PC desligar no meio, o relatório mostra em qual etapa.
+Nada é enviado para a internet. Os programas são baixados dos sites oficiais, conferidos (SHA-256 ou assinatura da Microsoft) e apagados no final. O driver de sensores (PawnIO) é instalado se faltar e removido no fim. Ficam só o relatório e, se o Windows ainda não tinha, o Visual C++ da Microsoft. Se o PC desligar no meio, o relatório mostra em qual etapa.
 
 ## Limites
 
